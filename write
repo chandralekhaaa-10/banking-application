@@ -1,0 +1,102 @@
+#!/bin/bash
+# Menu-driven banking application
+# Money is stored as whole paise, because bash has no decimal arithmetic.
+
+balance=0
+count=0
+total_dep=0
+total_wd=0
+used_ids=" "
+
+# Convert text such as 250 or 250.50 to paise. Result goes in $paise.
+to_paise() {
+    [[ $1 =~ ^([0-9]{1,12})(\.([0-9]{1,2}))?$ ]] || return 1
+    local rupees=${BASH_REMATCH[1]} frac="${BASH_REMATCH[3]}00"
+    paise=$(( 10#$rupees * 100 + 10#${frac:0:2} ))
+}
+
+# Format paise as rupees with two decimals
+money() { printf "Rs. %d.%02d" $(( $1 / 100 )) $(( $1 % 100 )); }
+
+# Create a transaction ID not used before in this run. Result goes in $txn_id.
+new_id() {
+    while :; do
+        txn_id="TXN$(( 100000 + (RANDOM * 32768 + RANDOM) % 900000 ))"
+        [[ $used_ids != *" $txn_id "* ]] && break
+    done
+    used_ids+="$txn_id "
+}
+
+report() {   # $1 = type, $2 = amount in paise
+    echo
+    echo "------- TRANSACTION REPORT -------"
+    echo "Transaction ID   : $txn_id"
+    echo "Transaction Type : $1"
+    echo "Amount           : $(money "$2")"
+    echo "Updated Balance  : $(money "$balance")"
+    echo "----------------------------------"
+}
+
+# Read a positive amount into $paise; return 1 if it is invalid
+get_amount() {
+    read -r -p "$1" input || return 1
+    if ! to_paise "$input" || (( paise <= 0 )); then
+        echo "Invalid amount. Enter a number greater than 0 (up to 2 decimals)."
+        return 1
+    fi
+}
+
+deposit() {
+    get_amount "Enter amount to deposit: " || return
+    (( balance += paise, total_dep += paise, count++ ))
+    new_id
+    report "Deposit" "$paise"
+}
+
+withdraw() {
+    get_amount "Enter amount to withdraw: " || return
+    if (( paise > balance )); then
+        echo "Insufficient balance. Available: $(money "$balance")"
+        return
+    fi
+    (( balance -= paise, total_wd += paise, count++ ))
+    new_id
+    report "Withdrawal" "$paise"
+}
+
+summary() {
+    echo
+    echo "========= FINAL SUMMARY ========="
+    echo "Total Transactions : $count"
+    echo "Total Deposits     : $(money "$total_dep")"
+    echo "Total Withdrawals  : $(money "$total_wd")"
+    echo "Final Balance      : $(money "$balance")"
+    echo "================================="
+    echo "Thank you for banking with us."
+}
+
+# Initial balance (zero is allowed, negative and text are not)
+while :; do
+    read -r -p "Enter initial account balance: " input || exit 1
+    to_paise "$input" && break
+    echo "Invalid balance. Enter 0 or a positive number."
+done
+balance=$paise
+
+# Main menu
+while :; do
+    echo
+    echo "===== BANK MENU ====="
+    echo "1. Deposit"
+    echo "2. Withdraw"
+    echo "3. Check Balance"
+    echo "4. Quit"
+    read -r -p "Enter your choice (1-4): " choice || { summary; break; }
+    case $choice in
+        1) deposit ;;
+        2) withdraw ;;
+        3) echo "Current Balance: $(money "$balance")" ;;
+        4) summary; break ;;
+        *) echo "Invalid choice. Please enter 1, 2, 3 or 4." ;;
+    esac
+done
